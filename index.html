@@ -1321,27 +1321,56 @@
   }
 
 
-  /* ---------- Hero 3D hovering shape ---------- */
-  .hero { position: relative; }
-  .hero-shape {
+  /* ---------- Hero MagnetLines interactive background ---------- */
+  .hero { position: relative; overflow: hidden; }
+  .hero-magnet-lines {
     position: absolute;
-    top: 60px;
-    right: calc((100vw - min(var(--container), 100vw - 64px)) / 2);
-    width: 360px;
-    height: 360px;
-    z-index: 1;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--magnet-cols, 16), 1fr);
+    grid-template-rows: repeat(var(--magnet-rows, 10), 1fr);
+    justify-items: center;
+    align-items: center;
     pointer-events: none;
+    z-index: 0;
+    opacity: 0.06;
+    transition: opacity 0.5s var(--ease);
+    will-change: opacity;
   }
-  .hero-shape canvas {
+  .hero:hover .hero-magnet-lines {
+    opacity: 0.14;
+  }
+  .hero-magnet-lines span {
     display: block;
-    width: 100% !important;
-    height: 100% !important;
+    width: 2px;
+    height: 26px;
+    background-color: var(--purple);
+    border-radius: 2px;
+    transform-origin: center;
+    transform: rotate(var(--rotate, -10deg));
+    transition: transform 0.28s cubic-bezier(.22,.61,.36,1);
+    will-change: transform;
   }
-  @media (max-width: 1280px) {
-    .hero-shape { width: 300px; height: 300px; top: 80px; right: 32px; }
+  /* Keep hero content above the magnet grid */
+  .hero > .container,
+  .hero .hero-eyebrow,
+  .hero h1,
+  .hero .lead,
+  .hero-ctas,
+  .hero-stats,
+  .stats-strip,
+  .footprint-strip,
+  .hero-logos-wrap,
+  .crumbs {
+    position: relative;
+    z-index: 1;
   }
-  @media (max-width: 1024px) {
-    .hero-shape { display: none; }
+  @media (max-width: 720px) {
+    .hero-magnet-lines { --magnet-cols: 10; --magnet-rows: 12; opacity: 0.05; }
+    .hero-magnet-lines span { height: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-magnet-lines span { transition: none; }
   }
 
 </style>
@@ -1440,7 +1469,7 @@
 
 <!-- ===================== HERO ===================== -->
 <section class="hero">
-  <div class="hero-shape" id="heroShape" aria-hidden="true"></div>
+  <div class="hero-magnet-lines" id="heroMagnetLines" aria-hidden="true"></div>
   <div class="container hero-inner">
     <div class="hero-eyebrow reveal">
       <span class="pulse"></span>
@@ -2397,106 +2426,95 @@
     setTimeout(step, 450);
   })();
 </script>
-<script type="importmap">
-  {
-    "imports": {
-      "three": "https://esm.sh/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
-    }
-  }
-</script>
-<script type="module">
-  /* Hero 3D hovering shape (loads GLTF, gentle float + slow rotation) */
-  (async function heroShapeIIFE() {
-    const container = document.getElementById('heroShape');
+
+
+<script>
+  /* MagnetLines: vanilla JS port of React Bits component.
+     Renders a grid of line elements that rotate to face the cursor when the
+     pointer moves inside the hero. Uses cached element centers + rAF
+     throttling for smooth performance with many lines. */
+  (function magnetLinesIIFE() {
+    const container = document.getElementById('heroMagnetLines');
     if (!container) return;
-    if (window.matchMedia && window.matchMedia('(max-width: 1024px)').matches) return;
+    const hero = container.closest('.hero');
+    if (!hero) return;
 
-    try {
-      const THREE = await import('three');
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-
-      const w = container.clientWidth || 360;
-      const h = container.clientHeight || 360;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(32, w / h, 0.1, 1000);
-      camera.position.set(0, 0, 7);
-
-      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-      renderer.setSize(w, h);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      container.appendChild(renderer.domElement);
-
-      // Lights: soft ambient + key + rim (lilac accent)
-      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-      const key = new THREE.DirectionalLight(0xffffff, 1.2);
-      key.position.set(4, 5, 6);
-      scene.add(key);
-      const rim = new THREE.DirectionalLight(0xC9A4F5, 0.7);
-      rim.position.set(-5, -2, -3);
-      scene.add(rim);
-      const fill = new THREE.DirectionalLight(0xF8C8DC, 0.35);
-      fill.position.set(-4, 4, 2);
-      scene.add(fill);
-
-      // Model
-      let model = null;
-      const loader = new GLTFLoader();
-      loader.load(
-        'assets/hero-shape.gltf',
-        (gltf) => {
-          model = gltf.scene;
-
-          // Normalize: center and scale to fit
-          const box = new THREE.Box3().setFromObject(model);
-          const size = new THREE.Vector3();
-          box.getSize(size);
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-          const maxDim = Math.max(size.x, size.y, size.z) || 1;
-          const scale = 3.2 / maxDim;
-          model.scale.setScalar(scale);
-          model.position.sub(center.multiplyScalar(scale));
-
-          scene.add(model);
-        },
-        undefined,
-        (err) => {
-          console.warn('Hero GLTF load error:', err);
-          container.style.display = 'none';
-        }
-      );
-
-      const clock = new THREE.Clock();
-      function animate() {
-        const t = clock.getElapsedTime();
-        if (model) {
-          model.rotation.y += 0.004;
-          model.rotation.x = Math.sin(t * 0.45) * 0.18;
-          model.position.y = Math.sin(t * 0.9) * 0.22;
-        }
-        renderer.render(scene, camera);
-        requestAnimationFrame(animate);
-      }
-      animate();
-
-      // Resize
-      window.addEventListener('resize', () => {
-        const nw = container.clientWidth;
-        const nh = container.clientHeight;
-        if (nw > 0 && nh > 0) {
-          camera.aspect = nw / nh;
-          camera.updateProjectionMatrix();
-          renderer.setSize(nw, nh);
-        }
-      });
-    } catch (e) {
-      console.warn('Hero shape init error:', e);
-      container.style.display = 'none';
+    // Skip on reduced-motion preference
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
     }
+
+    const isMobile = window.matchMedia && window.matchMedia('(max-width: 720px)').matches;
+    const ROWS = isMobile ? 12 : 10;
+    const COLS = isMobile ? 10 : 16;
+    const BASE_ANGLE = -10;
+
+    // Populate grid
+    const frag = document.createDocumentFragment();
+    const total = ROWS * COLS;
+    for (let i = 0; i < total; i++) {
+      const span = document.createElement('span');
+      span.style.setProperty('--rotate', BASE_ANGLE + 'deg');
+      frag.appendChild(span);
+    }
+    container.appendChild(frag);
+    const items = container.querySelectorAll('span');
+
+    // Cache each line's center, relative to the container
+    let centers = [];
+    function recomputeCenters() {
+      const cr = container.getBoundingClientRect();
+      centers = Array.from(items).map(item => {
+        const r = item.getBoundingClientRect();
+        return {
+          cx: r.x - cr.x + r.width / 2,
+          cy: r.y - cr.y + r.height / 2,
+        };
+      });
+    }
+    recomputeCenters();
+    window.addEventListener('resize', recomputeCenters);
+
+    // rAF-throttled pointermove handler. Pointermove fires on the hero
+    // container (so it is naturally hover-scoped); while the pointer is
+    // outside the hero, this listener is silent.
+    let rafPending = false;
+    let lastPX = 0, lastPY = 0;
+    function onPointerMove(e) {
+      lastPX = e.clientX;
+      lastPY = e.clientY;
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(flush);
+    }
+    function flush() {
+      rafPending = false;
+      const cr = container.getBoundingClientRect();
+      const px = lastPX - cr.x;
+      const py = lastPY - cr.y;
+      for (let i = 0; i < items.length; i++) {
+        const c = centers[i];
+        if (!c) continue;
+        const dx = px - c.cx;
+        const dy = py - c.cy;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const rotDeg = (Math.acos(dx / dist) * 180 / Math.PI) * (py > c.cy ? 1 : -1);
+        items[i].style.setProperty('--rotate', rotDeg + 'deg');
+      }
+    }
+
+    // Scope hover-trigger: attach pointermove on the hero itself, so the
+    // interaction only runs when the pointer is over the hero.
+    hero.addEventListener('pointermove', onPointerMove);
+
+    // On leave, relax lines back to base angle
+    hero.addEventListener('pointerleave', function() {
+      for (let i = 0; i < items.length; i++) {
+        items[i].style.setProperty('--rotate', BASE_ANGLE + 'deg');
+      }
+    });
   })();
 </script>
+
 </body>
 </html>
